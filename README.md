@@ -32,7 +32,8 @@ access itself. Every effect is a call through the `InstallDeps` slice the
 ## Install
 
 ```sh
-npm install @bounded-systems/installer @bounded-systems/verbspec zod
+npx jsr add @bounded-systems/installer @bounded-systems/verbspec
+npm install zod
 ```
 
 Both `@bounded-systems/verbspec` and `zod` are peer dependencies.
@@ -82,7 +83,7 @@ installer become a second, silently-drifting description of the system.
 
 ## Status
 
-`0.1.0` — the interface and its projections are complete and unit-tested
+`0.2.0` — the interface and its projections are complete and unit-tested
 against fake seams. It has **no production consumer yet**: no real catalog and
 no real `deps()` are wired in this repo (that is the consumer's job). Graded
 honestly: the *projection* is **Enforced**, a *running end-to-end install* is
