@@ -50,8 +50,10 @@ import { dispatch, toMcpToolset } from "@bounded-systems/verbspec";
 const catalog: Component[] = [
   {
     id: "ssh-key",
-    probe: async (d) => d.fs.exists("/home/agent/.ssh/id_ed25519"),
-    apply: async (d) => d.proc.run("ssh-keygen", ["-t", "ed25519", "-N", ""]).then(() => {}),
+    probe: async (d) => d.fs.statPath("/home/agent/.ssh/id_ed25519") !== null,
+    apply: async (d) => {
+      d.proc.run(["ssh-keygen", "-t", "ed25519", "-N", ""]);
+    },
   },
 ];
 
