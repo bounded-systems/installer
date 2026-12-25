@@ -86,10 +86,9 @@ installer become a second, silently-drifting description of the system.
 ## Status
 
 `0.2.0` — the interface and its projections are complete and unit-tested
-against fake seams. It has **no production consumer yet**: no real catalog and
-no real `deps()` are wired in this repo (that is the consumer's job). Graded
-honestly: the *projection* is **Enforced**, a *running end-to-end install* is
-**Aspirational** until a consumer wires real seams.
+against fake seams. The bundled command, `bounded-installer` (`bin/cli.ts`),
+wires the real seams with a two-item demo catalog: a state directory and a check
+for git. It has **no production consumer yet**.
 
 ## License
 
