@@ -120,6 +120,28 @@ export type InstallInput = z.infer<typeof InstallInput>;
 export type InstallOutput = z.infer<typeof InstallOutput>;
 export type DoctorOutput = z.infer<typeof DoctorOutput>;
 
+/**
+ * Decide which catalog components a request names. Pure: no deps, no effects.
+ * An empty request means the whole catalog. Ids match exactly (case-sensitive).
+ * Every requested id not in the catalog is returned in `unknown`, once.
+ */
+export function selectComponents(
+  catalog: readonly Component[],
+  requested: readonly string[],
+): { selected: readonly Component[]; unknown: string[] } {
+  if (requested.length === 0) return { selected: catalog, unknown: [] };
+  const known = new Set(catalog.map((c) => c.id));
+  return {
+    selected: catalog.filter((c) => requested.includes(c.id)),
+    unknown: [...new Set(requested.filter((id) => !known.has(id)))],
+  };
+}
+
+/** The failure detail for an unknown id: names every valid id. */
+export function unknownComponentDetail(catalog: readonly Component[]): string {
+  return `unknown component; valid: ${catalog.map((c) => c.id).join(", ")}`;
+}
+
 // ── the verbs ────────────────────────────────────────────────────────────────
 
 /** Project an `install` verb over the consumer's catalog and seams. */
@@ -134,23 +156,26 @@ export function makeInstall(config: InstallerConfig): AnyVerbSpec {
     deps: config.deps,
     run: async (input, deps): Promise<InstallOutput> => {
       const d = deps as InstallDeps; // dispatch always passes deps(); tests pass their own
-      const selected =
-        input.components.length === 0
-          ? config.catalog
-          : config.catalog.filter((c) => input.components.includes(c.id));
+      const { selected, unknown } = selectComponents(config.catalog, input.components);
 
       const results: z.infer<typeof ComponentResult>[] = [];
+      // An unknown id is a failure (exit 1), never silently dropped.
+      for (const id of unknown) {
+        results.push({ id, status: "failed", detail: unknownComponentDetail(config.catalog) });
+      }
       for (const c of selected) {
-        const satisfied = await c.probe(d); // read-only — safe even in dry-run
-        if (satisfied && !input.force) {
-          results.push({ id: c.id, status: "skipped", detail: "already satisfied" });
-          continue;
-        }
-        if (input["dry-run"]) {
-          results.push({ id: c.id, status: "planned" });
-          continue;
-        }
+        // The probe is inside the try too: one throwing probe fails its own
+        // component, never the whole run (the report so far is kept).
         try {
+          const satisfied = await c.probe(d); // read-only — safe even in dry-run
+          if (satisfied && !input.force) {
+            results.push({ id: c.id, status: "skipped", detail: "already satisfied" });
+            continue;
+          }
+          if (input["dry-run"]) {
+            results.push({ id: c.id, status: "planned" });
+            continue;
+          }
           await c.apply(d); // ← the only effect, and it is all `deps.*`
           results.push({ id: c.id, status: "installed" });
         } catch (e) {
@@ -196,7 +221,15 @@ export function makeDoctor(config: InstallerConfig): AnyVerbSpec {
     run: async (_input, deps): Promise<DoctorOutput> => {
       const d = deps as InstallDeps;
       const checks: { id: string; satisfied: boolean }[] = [];
-      for (const c of config.catalog) checks.push({ id: c.id, satisfied: await c.probe(d) });
+      for (const c of config.catalog) {
+        let satisfied = false; // a probe that throws counts as not satisfied
+        try {
+          satisfied = await c.probe(d);
+        } catch {
+          // stays false
+        }
+        checks.push({ id: c.id, satisfied });
+      }
       return { ok: checks.every((c) => c.satisfied), checks };
     },
     render: (o: DoctorOutput): string =>
