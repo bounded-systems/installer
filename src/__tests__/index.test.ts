@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { dispatch, toMcpToolset } from "@bounded-systems/verbspec";
+import { dispatch, toMcpToolset, type AnyVerbSpec } from "@bounded-systems/verbspec";
 
 import {
   installRegistry,
+  selectComponents,
   type Component,
   type InstallDeps,
   type InstallOutput,
@@ -96,6 +97,90 @@ describe("install verb", () => {
     const out = (res as { output: InstallOutput }).output;
     expect(out.results).toEqual([
       { id: "git", status: "failed", detail: "install git via your system package manager" },
+    ]);
+  });
+});
+
+describe("selectComponents (pure)", () => {
+  const ids = (r: { selected: readonly Component[] }) => r.selected.map((c) => c.id);
+
+  test("a known id is selected, nothing unknown", () => {
+    const r = selectComponents(catalog(), ["git"]);
+    expect(ids(r)).toEqual(["git"]);
+    expect(r.unknown).toEqual([]);
+  });
+
+  test("an unknown id is reported, not dropped", () => {
+    const r = selectComponents(catalog(), ["gti"]);
+    expect(ids(r)).toEqual([]);
+    expect(r.unknown).toEqual(["gti"]);
+  });
+
+  test("an empty request is the whole catalog; an empty-string id is unknown", () => {
+    const all = selectComponents(catalog(), []);
+    expect(ids(all)).toEqual(["state-dir", "git"]);
+    expect(all.unknown).toEqual([]);
+    expect(selectComponents(catalog(), [""]).unknown).toEqual([""]);
+  });
+
+  test("matching stays case-sensitive: wrong case is unknown", () => {
+    const r = selectComponents(catalog(), ["Git"]);
+    expect(ids(r)).toEqual([]);
+    expect(r.unknown).toEqual(["Git"]);
+  });
+});
+
+describe("unknown install target", () => {
+  test("fails with the valid ids and exit 1, runs nothing", async () => {
+    const f = fakeSeams();
+    const reg = installRegistry({ catalog: catalog(), deps: () => f.deps });
+    const res = await dispatch(reg, ["install", "gti"]);
+    const out = (res as { output: InstallOutput }).output;
+    expect(out.results).toEqual([
+      { id: "gti", status: "failed", detail: "unknown component; valid: state-dir, git" },
+    ]);
+    const verb = reg.install as AnyVerbSpec;
+    expect(verb.exitCode?.(out, (res as { input: unknown }).input)).toBe(1);
+    expect(f.runs).toEqual([]);
+  });
+});
+
+describe("a probe that throws", () => {
+  const throwing = (): Component[] => [
+    {
+      id: "boom",
+      probe: () => {
+        throw new Error("probe exploded");
+      },
+      apply: () => {},
+    },
+    ...catalog(),
+  ];
+
+  test("install fails that component and keeps the rest of the report", async () => {
+    const f = fakeSeams();
+    const reg = installRegistry({ catalog: throwing(), deps: () => f.deps });
+    const res = await dispatch(reg, ["install"]);
+    expect(res.kind).toBe("ok");
+    const out = (res as { output: InstallOutput }).output;
+    expect(out.results).toEqual([
+      { id: "boom", status: "failed", detail: "probe exploded" },
+      { id: "state-dir", status: "installed" },
+      { id: "git", status: "skipped", detail: "already satisfied" },
+    ]);
+  });
+
+  test("doctor counts it not satisfied and checks the rest", async () => {
+    const f = fakeSeams();
+    const reg = installRegistry({ catalog: throwing(), deps: () => f.deps });
+    const res = await dispatch(reg, ["doctor"]);
+    expect(res.kind).toBe("ok");
+    const out = (res as { output: DoctorOutput }).output;
+    expect(out.ok).toBe(false);
+    expect(out.checks).toEqual([
+      { id: "boom", satisfied: false },
+      { id: "state-dir", satisfied: false },
+      { id: "git", satisfied: true },
     ]);
   });
 });
